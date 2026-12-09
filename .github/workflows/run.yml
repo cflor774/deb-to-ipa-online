@@ -4,27 +4,45 @@ on:
   workflow_dispatch:
     inputs:
       deb:
-        description: "Direct URL to deb file"
+        description: "Direct URL to a .deb file"
         required: true
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   run:
     runs-on: ubuntu-latest
+    timeout-minutes: 15
 
     steps:
-        name: Convert deb to IPA
-        run:
-          curl -L -o ${{ github.workspace }}/app.deb "${{ github.event.inputs.deb }}"
-          dpkg-deb -X ${{ github.workspace }}/app.deb ${{ github.workspace }}/app
+      - name: Download and convert deb to IPA
+        shell: bash
+        env:
+          DEB_URL: ${{ github.event.inputs.deb }}
+        run: |
+          set -euo pipefail
 
-          mkdir -p ${{ github.workspace }}/ipa/Payload
-          cp -R ${{ github.workspace }}/app/Applications/* ${{ github.workspace }}/ipa/Payload
-          
-          cd ${{ github.workspace }}/ipa
-          zip -r ${{ github.workspace }}/App.ipa .
+          curl --fail --location --retry 3 \
+            --output "${{ github.workspace }}/app.deb" \
+            "$DEB_URL"
 
-        name: Upload IPA
-        uses: actions/upload-artifact@v3.1.0
+          dpkg-deb --extract \
+            "${{ github.workspace }}/app.deb" \
+            "${{ github.workspace }}/app"
+
+          mkdir -p "${{ github.workspace }}/ipa/Payload"
+          cp -R "${{ github.workspace }}/app/Applications/"* \
+            "${{ github.workspace }}/ipa/Payload/"
+
+          cd "${{ github.workspace }}/ipa"
+          zip -r "${{ github.workspace }}/App.ipa" Payload
+
+      - name: Upload IPA
+        uses: actions/upload-artifact@v4
         with:
           name: App
           path: ${{ github.workspace }}/App.ipa
+          if-no-files-found: error
+          retention-days: 7
